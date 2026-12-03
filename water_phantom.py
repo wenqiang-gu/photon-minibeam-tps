@@ -35,14 +35,14 @@ SOURCE_TYPE = 'phase_space'  # 'point' uses the existing empirical spectrum
 PHASE_SPACE_SELECTION = "all_forward"
 # In all_forward/outside_field, retain each outside-bixel particle with this
 # probability and divide its weight by that probability. 1.0 disables roulette.
-PHASE_SPACE_OUTSIDE_FIELD_SURVIVAL_PROBABILITY = 1.0
+PHASE_SPACE_OUTSIDE_FIELD_SURVIVAL_PROBABILITY = 0.1
 # Validate the TOPAS replay file before transport (also point-source replay).
 # Disable only for an unchanged replay pair already checked successfully.
 # TOPAS requires this when PhaseSpaceIncludeEmptyHistories=True.
 TOPAS_PHASE_SPACE_PRECHECK = False
 PHASE_SPACE_FILE_BASES = [
     # '/Users/wgu/Local/photon-minibeam-tps/projects/phsp/VSM/step09',
-    '/Users/wgu/Downloads/Virtual_Source_Model/virtual-source-model/runs/elekta_precise_6mv_primary_only_erf_on_axis_q3_0p527_sx0p5mm_sy2p0mm_680m/step09',
+    '/Users/wgu/Downloads/Virtual_Source_Model/virtual-source-model/runs/elekta_precise_6mv_mixed_q3_0p45_halfway_horn_sigy75_primary64_680m/step09',
 ]
 # Total original histories (including empty histories) for the combined job;
 # primary photons for point mode. NOT multiplied by the number of bixels.
