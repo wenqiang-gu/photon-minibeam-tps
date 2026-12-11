@@ -331,10 +331,12 @@ def batch_report(metadata):
     return '\n'.join(lines)+'\n'
 
 
-def collect_bundle(root, stage, *, weight_per_bixel=1.0):
+def collect_bundle(root, stage, *, weight_per_bixel=1.0, reader_workers=1):
     root = Path(root).resolve()
     diagnostics = []
-    base_root, output_root, manifest = results.collection_context(root, diagnostics=diagnostics)
+    base_root, output_root, manifest = results.collection_context(
+        root, diagnostics=diagnostics, reader_workers=reader_workers,
+        include_batch_variance=stage == 'collect')
     try:
         exported, integrity = planning_snapshot(base_root, manifest)
         derived = output_root/'derived'
@@ -442,13 +444,13 @@ def collect_bundle(root, stage, *, weight_per_bixel=1.0):
         manifest['_score_cache'].cleanup()
 
 
-def collect_saved_run(root, stage, *, weight_per_bixel=1.0):
+def collect_saved_run(root, stage, *, weight_per_bixel=1.0, reader_workers=1):
     root = Path(root).resolve()
     study_path = root/'study.json'
     if study_path.exists() and (root/'manifest.json').exists():
         raise ValueError('Ambiguous run: both study.json and manifest.json exist')
     if not study_path.exists():
-        return collect_bundle(root, stage, weight_per_bixel=weight_per_bixel)
+        return collect_bundle(root, stage, weight_per_bixel=weight_per_bixel, reader_workers=reader_workers)
     index = json.loads(study_path.read_text())
     entries = index['setups']
     paths = [io.bundle_path(root, e['directory']) for e in entries]
@@ -458,7 +460,7 @@ def collect_saved_run(root, stage, *, weight_per_bixel=1.0):
     for entry, path in zip(entries, paths):
         entry['last_stage'] = stage
         try:
-            collect_bundle(path, stage, weight_per_bixel=weight_per_bixel)
+            collect_bundle(path, stage, weight_per_bixel=weight_per_bixel, reader_workers=reader_workers)
             entry['last_stage_status'] = 'complete'
             entry.pop('error',None)
         except (ValueError, OSError, RuntimeError) as error:

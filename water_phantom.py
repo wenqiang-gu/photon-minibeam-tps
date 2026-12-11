@@ -49,7 +49,7 @@ PHASE_SPACE_FILE_BASES = [
 HISTORIES_PER_JOB = 680_000_000
 # Total batches initially prepared; add_batches.sh can append more later.
 # Reuses saved source particles; only TOPAS transport seeds change.
-NUMBER_OF_BATCHES = 100
+NUMBER_OF_BATCHES = 200
 RANDOM_SEED = 12345
 TOPAS_FULL_STATISTICS = False  # True also reports Mean and Standard_Deviation
 TOPAS_THREADS_PER_JOB = 8
@@ -57,7 +57,7 @@ TOPAS_THREADS_PER_JOB = 8
 # None selects the independent packaged water_config.toml.
 # FIELD_SIZE_MM overrides its field.width_mm/height_mm without editing the TOML.
 GEOMETRY_CONFIG = None
-ENABLE_COLLIMATOR = False  # MLC/jaws retain their TOML settings
+ENABLE_COLLIMATOR = True  # MLC/jaws retain their TOML settings
 # Optional named downstream phase-space surfaces; [] disables recording.
 # Device locations: "mlc_exit", "jaw_exit", "collimator_exit" (device must be enabled).
 # Or: {"name": "reference", "location": "source_distance", "source_distance_mm": 757.01}
@@ -75,7 +75,7 @@ PHASE_SPACE_RECORDERS = []
 #         "size_mm": [300.0, 300.0],
 #     },
 # ]
-DOSE_SPACING_MM = (1, 1, 2) # None: native spacing; optionally (dx, dy, dz) in mm
+DOSE_SPACING_MM = (0.5, 0.5, 0.5) # None: native spacing; optionally (dx, dy, dz) in mm
 ENABLE_OPENGL = False
 # Exposure of the combined field, in saved source units (not MU).
 FORWARD_WEIGHT = 1.0
@@ -116,14 +116,15 @@ def prepare(project_dir):
     return water.prepare(planning_settings(), project_dir)
 
 
-def collect(project_dir):
+def collect(project_dir, *, reader_workers=1):
     """Collect using saved planning and completed CSVs only."""
-    return collect_saved_run(project_dir, "collect")
+    return collect_saved_run(project_dir, "collect", reader_workers=reader_workers)
 
 
-def forward(project_dir):
+def forward(project_dir, *, reader_workers=1):
     """Reconstruct saved dose with the explicit exposure weights."""
-    return collect_saved_run(project_dir, "forward", weight_per_bixel=FORWARD_WEIGHT)
+    return collect_saved_run(project_dir, "forward", weight_per_bixel=FORWARD_WEIGHT,
+                             reader_workers=reader_workers)
 
 
 def parse_arguments(argv=None):

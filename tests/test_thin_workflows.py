@@ -26,14 +26,24 @@ def test_settings_snapshot_is_explicit_and_independent(script):
 
 @pytest.mark.parametrize('script',[patient,water])
 @pytest.mark.parametrize('stage',['collect','forward'])
-def test_saved_stages_never_package_planning_settings(script,stage,monkeypatch):
+@pytest.mark.parametrize('reader_options,workers', [([], 1), (['--reader-workers', '4'], 4)])
+def test_saved_stages_never_package_planning_settings(script,stage,reader_options,workers,monkeypatch):
     monkeypatch.setattr(script,'planning_settings',lambda: pytest.fail('Saved stage built planning settings'))
     seen=[]
     monkeypatch.setattr(script,'collect_saved_run',lambda *a,**kw:seen.append((a,kw)))
-    script.main([stage,'--project','runs/existing'])
+    script.main([stage,'--project','runs/existing', *reader_options])
     assert seen[0][0]==('runs/existing',stage)
+    assert seen[0][1].pop('reader_workers') == workers
     assert seen[0][1]==({} if stage=='collect' else {'weight_per_bixel':getattr(script,
         'FORWARD_WEIGHT_PER_BIXEL' if script is patient else 'FORWARD_WEIGHT')})
+
+
+@pytest.mark.parametrize('stage,workers', [('forward','0'), ('collect','-1'),
+                                          ('forward','1.5'), ('prepare','2')])
+def test_reader_cli_rejects_invalid_options(stage,workers):
+    with pytest.raises(SystemExit) as error:
+        water.parse_arguments([stage, '--project', 'runs/existing', '--reader-workers', workers])
+    assert error.value.code == 2
 
 
 @pytest.mark.parametrize('script',[patient,water])

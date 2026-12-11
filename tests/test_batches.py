@@ -319,6 +319,79 @@ def test_changing_csv_excluded_and_cache_used_once(case, monkeypatch):
     assert not Path(manifest['_score_cache'].name).exists()
 
 
+@pytest.mark.parametrize('one_column', [True, False])
+def test_parallel_streaming_matches_serial(case, one_column, monkeypatch):
+    if one_column:
+        case[3].beams = case[3].beams[:1]
+        case[-1].beamlet_execution = 'combined'
+    root = prepared(case)
+    batches.add(root, 5)
+    records = batches.inventory(root, load_manifest(root))
+    for record, factor in zip(records[1:], [2, 3, 4, 5, 6]):
+        batch_results(root, record, factor)
+    (root/records[2]['jobs'][-1]['output']).write_text('')
+
+    serial = list(results.iter_scores(root))
+    weights = [2] if one_column else [2, 5]
+    expected_forward = sum(weight * score[1] for weight, score in zip(weights, serial))
+    staged_counts = []
+    real = results._ScoreAverage.add
+
+    def add(average, batch_dir, arrays, count):
+        staged_counts.append(len(list(average.directory.parent.glob('batch_*/*-dose.npy'))))
+        return real(average, batch_dir, arrays, count)
+
+    monkeypatch.setattr(results._ScoreAverage, 'add', add)
+    _, _, manifest = results.collection_context(root, reader_workers=2)
+    scratch = Path(manifest['_score_cache'].name)
+    assert not list(scratch.glob('batch_*'))
+    metadata = manifest['batch_metadata']
+    assert metadata['reader_workers'] == 2
+    assert metadata['included_batches'] == ['batch_000', 'batch_001', 'batch_003', 'batch_004', 'batch_005']
+    assert metadata['excluded_batches'][0]['batch_id'] == 'batch_002'
+    assert max(staged_counts) <= len(weights) + 1
+    for expected, parallel in zip(serial, results.iter_scores(root, manifest=manifest)):
+        np.testing.assert_array_equal(expected[1], parallel[1])
+        np.testing.assert_array_equal(expected[2], parallel[2])
+    assert not scratch.exists()
+    result = results.collect_forward(weights, root, reader_workers=2)
+    np.testing.assert_array_equal(sitk.GetArrayFromImage(result['physical_dose']).ravel(), expected_forward)
+    assert 'physical_dose_std_error' not in result
+
+
+def test_serial_single_column_forward_needs_no_array_cache(case, monkeypatch):
+    case[3].beams = case[3].beams[:1]
+    case[-1].beamlet_execution = 'combined'
+    root = prepared(case)
+    batches.add(root, 1)
+    batch_results(root, batches.inventory(root, load_manifest(root))[1], 3)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('Serial single-column forward wrote a temporary score array')
+
+    monkeypatch.setattr(results.np, 'save', forbidden)
+    result = results.collect_forward([1], root)
+    assert sitk.GetArrayFromImage(result['physical_dose']).ravel()[0] == pytest.approx(2e-10)
+
+
+def test_parallel_validation_error_preserves_outputs(case):
+    root = prepared(case)
+    collect_bundle(root, 'forward')
+    derived = root/'derived'
+    before = (derived/'dose_scoring_grid.mha').read_bytes()
+    batches.add(root, 1)
+    record = batches.inventory(root, load_manifest(root))[1]
+    batch_results(root, record, 2)
+    job = record['jobs'][-1]
+    (root/job['output']).write_text('')
+    status = root/'job_status'/'batch_001'/(job['job_id']+'.status')
+    status.parent.mkdir(parents=True)
+    status.write_text('succeeded\n')
+    with pytest.raises(ValueError, match='Empty CSV'):
+        collect_bundle(root, 'forward', reader_workers=2)
+    assert (derived/'dose_scoring_grid.mha').read_bytes() == before
+
+
 @pytest.mark.parametrize('full', [False, True])
 def test_report_choice_and_forward_collection(case, full):
     engine = case[-1]

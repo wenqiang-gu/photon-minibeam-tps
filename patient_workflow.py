@@ -165,14 +165,15 @@ def prepare(project_dir):
     return patient.prepare(planning_settings(), project_dir)
 
 
-def collect(project_dir):
+def collect(project_dir, *, reader_workers=1):
     """Collect using saved planning and completed CSVs only."""
-    return collect_saved_run(project_dir, "collect")
+    return collect_saved_run(project_dir, "collect", reader_workers=reader_workers)
 
 
-def forward(project_dir):
+def forward(project_dir, *, reader_workers=1):
     """Reconstruct saved dose with the explicit exposure weights."""
-    return collect_saved_run(project_dir, "forward", weight_per_bixel=FORWARD_WEIGHT_PER_BIXEL)
+    return collect_saved_run(project_dir, "forward", weight_per_bixel=FORWARD_WEIGHT_PER_BIXEL,
+                             reader_workers=reader_workers)
 
 
 def parse_arguments(argv=None):

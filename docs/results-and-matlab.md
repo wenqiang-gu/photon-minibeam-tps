@@ -211,11 +211,27 @@ outputs are recorded as **CSV-complete (exit status unverified)**. Do not remove
 status files while workers are running. An abruptly killed worker may leave
 `running`; retrying through the worker replaces that state.
 
-Validation stages dose and available variance arrays in temporary storage
-(approximately 8 bytes per voxel per compact job or 16 per full-statistics job), then reconstructs without parsing CSVs again.
-Set `TMPDIR` to a disk with sufficient free space if necessary. Temporary files are
-removed after reconstruction or failure. Included/skipped batches, reasons, and
-completion evidence appear in metadata and `indexing.md`.
+Both workflows accept `--reader-workers N` for `collect` and `forward`. The
+default is one reader. Multiple readers use separate processes on a single
+machine. On Slurm, request enough CPUs for those processes in one allocation.
+Each reader needs memory for a dose grid and its CSV parsing buffers. Start
+with a small number and measure on your storage before increasing it.
+
+```sh
+python water_phantom.py forward --project projects/water-phantom --reader-workers 4
+```
+
+Each CSV is read once. A batch contributes to the running average only after
+all its jobs validate. The merge follows saved batch order for all worker
+counts. In a one-job-per-batch project, a serial run holds the average in
+memory and writes no temporary dose arrays. Parallel readers stage at most
+one validated score per active reader in these projects. Multi-column
+projects also stage the current batch and keep their running column averages
+on disk to bound memory use. Allow about 8 bytes per voxel for each staged
+dose array and another 8 bytes when full statistics supply a variance array.
+Set `TMPDIR` to fast scratch if needed. Temporary files are removed after
+reconstruction or failure. Included and skipped batches and their completion
+evidence appear in metadata and `indexing.md`.
 
 Every repeated batch has the same history count. Normalized dose is averaged,
 not summed; matrix column count and exposure-weight units remain unchanged. Forward

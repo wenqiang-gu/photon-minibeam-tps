@@ -164,14 +164,15 @@ class TOPASPhotonEngine(DoseEngineBase):
             add(root, total=self.number_of_batches)
         return root
 
-    def iter_scores(self, bundle_dir=None):
-        return results.iter_scores(bundle_dir or self.bundle_dir)
+    def iter_scores(self, bundle_dir=None, *, reader_workers=1):
+        return results.iter_scores(bundle_dir or self.bundle_dir, reader_workers=reader_workers)
 
-    def collect_results(self, bundle_dir=None):
-        return results.collect_results(bundle_dir or self.bundle_dir, self.max_matrix_bytes)
+    def collect_results(self, bundle_dir=None, *, reader_workers=1):
+        return results.collect_results(bundle_dir or self.bundle_dir, self.max_matrix_bytes,
+                                       reader_workers=reader_workers)
 
-    def collect_forward(self, weights, bundle_dir=None):
-        return results.collect_forward(weights, bundle_dir or self.bundle_dir)
+    def collect_forward(self, weights, bundle_dir=None, *, reader_workers=1):
+        return results.collect_forward(weights, bundle_dir or self.bundle_dir, reader_workers=reader_workers)
 
     def _ready(self, ct, cst, stf):
         from ..batches import locate
