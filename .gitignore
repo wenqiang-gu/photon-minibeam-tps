@@ -15,6 +15,7 @@ runs/
 !/projects/*.sh
 !/projects/*.py
 /projects/*/
+/projects/transfer.sh
 outputs/
 *.mat
 *.mha
