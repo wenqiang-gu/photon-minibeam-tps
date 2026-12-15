@@ -7,10 +7,11 @@ set -euo pipefail
 JOB_ID=214940
 SOURCE_PARTITION=defq
 PARTITION_LIMITS=(
-    dgxq=SET_ME
-    h100q=SET_ME
-    dgx2q=SET_ME
-    defq=SET_ME
+    dgxq=10
+    dgx2q=6
+    h100q=8
+    k80q=1
+    defq=30
 )
 # Limits are concurrent jobs/tasks for your user. Use 0 to exclude a partition
 # from slot calculations. Slurm's own limits govern where tasks can start.
@@ -78,9 +79,46 @@ change_job() {
     fi
     printf ' %q' scontrol update "$@"
     printf '\n'
-    if (( apply )); then
-        scontrol update "$@" || die 'Slurm rejected an update. Check squeue before rerunning.'
+    (( apply == 0 )) || LC_ALL=C scontrol update "$@"
+}
+
+move_task() {
+    local index=$1 destination=$2 task_id="${JOB_ID}_$1"
+    local fresh_queue record parent task_id_from_queue partition state reason
+
+    if change_job "JobId=$task_id" "Partition=$destination"; then
+        return 0
     fi
+
+    fresh_queue=$(LC_ALL=C squeue --noheader --array --jobs="$JOB_ID" --states=all \
+        --format='%F|%K|%P|%T|%r') || die "could not recheck $task_id after the failed update"
+
+    while IFS='|' read -r parent task_id_from_queue partition state reason; do
+        [[ $parent == "$JOB_ID" && $task_id_from_queue == "$index" ]] || continue
+        if [[ $state != PENDING || $partition != "$SOURCE_PARTITION" ]]; then
+            break
+        fi
+        case "$reason" in
+            JobHeld*|*Dependency*|BeginTime) break ;;
+        esac
+
+        # If Slurm assigned this task its own record, address that numeric job ID.
+        if record=$(LC_ALL=C scontrol -o show job "$task_id" 2>/dev/null) &&
+            [[ " $record " == *" ArrayJobId=$JOB_ID "* &&
+               " $record " == *" ArrayTaskId=$index "* &&
+               " $record " == *" JobState=PENDING "* &&
+               " $record " == *" Partition=$SOURCE_PARTITION "* &&
+               $record =~ ^JobId=([0-9]+)[[:space:]] ]] &&
+            [[ ${BASH_REMATCH[1]} != "$JOB_ID" ]]; then
+            if change_job "JobId=${BASH_REMATCH[1]}" "Partition=$destination"; then
+                return 0
+            fi
+        fi
+        die "$task_id is still pending in $SOURCE_PARTITION, but Slurm rejected the move to $destination. Check 'scontrol --version' and 'scontrol -o show job $task_id'."
+    done <<< "$fresh_queue"
+
+    printf 'Queue changed while moving %s. Refreshing the plan before updating the throttle.\n' "$task_id" >&2
+    return 75
 }
 
 rebalance() {
@@ -155,7 +193,7 @@ rebalance() {
         while (( open > 0 && source_index < source_count )); do
             task=${source_tasks[$source_index]}
             if [[ $partition != "$SOURCE_PARTITION" ]]; then
-                change_job "JobId=${JOB_ID}_$task" "Partition=$partition"
+                move_task "$task" "$partition" || return 75
             fi
             source_index=$((source_index + 1))
             considered=$((considered + 1))
@@ -170,12 +208,14 @@ rebalance() {
     elif (( target_throttle == current_throttle )); then
         printf 'Array throttle is already %d.\n' "$target_throttle"
     else
-        change_job "JobId=$JOB_ID" "ArrayTaskThrottle=$target_throttle"
+        change_job "JobId=$JOB_ID" "ArrayTaskThrottle=$target_throttle" ||
+            die "Slurm rejected the throttle update for array $JOB_ID"
     fi
 }
 
 while :; do
-    rebalance
+    # Retry once from a fresh snapshot if a task changed during a move.
+    rebalance || rebalance || die 'Queue changed twice during updates. Review squeue and rerun.'
     if (( interval == 0 || has_pending == 0 )); then
         break
     fi
