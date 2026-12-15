@@ -10,7 +10,7 @@ PARTITION_LIMITS=(
     dgxq=10
     dgx2q=6
     h100q=8
-    k80q=1
+    rtx4090q=0
     defq=30
 )
 # Limits are concurrent jobs/tasks for your user. Use 0 to exclude a partition
@@ -82,6 +82,31 @@ change_job() {
     (( apply == 0 )) || LC_ALL=C scontrol update "$@"
 }
 
+read_array_throttle() {
+    local job_details
+    job_details=$(LC_ALL=C scontrol -o show job "$JOB_ID") || return 1
+    if [[ $job_details =~ ArrayTaskId=[^[:space:]]*%([0-9]+) ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+    else
+        printf '%s\n' -1
+    fi
+}
+
+update_array_throttle() {
+    local target=$1 observed
+    if change_job "JobId=$JOB_ID" "ArrayTaskThrottle=$target"; then
+        return 0
+    fi
+
+    # A parent update can succeed for the array record and report errors for
+    # finished tasks in the same response.
+    if observed=$(read_array_throttle) && [[ $observed == "$target" ]]; then
+        printf 'Verified array %s throttle is %s after Slurm reported mixed results.\n' "$JOB_ID" "$target"
+        return 0
+    fi
+    die "could not verify throttle $target for array $JOB_ID after Slurm returned an error"
+}
+
 move_task() {
     local index=$1 destination=$2 task_id="${JOB_ID}_$1"
     local fresh_queue record parent task_id_from_queue partition state reason
@@ -122,7 +147,7 @@ move_task() {
 }
 
 rebalance() {
-    local queue job_details parent task partition state reason open reserve slot
+    local queue parent task partition state reason open reserve slot
     local array_active=0 pending_count=0 considered=0 source_index=0 current_throttle=-1
     local source_count=0
     local -a source_tasks=()
@@ -172,11 +197,8 @@ rebalance() {
     (( pending_count > 0 )) || return 0
     has_pending=1
 
-    job_details=$(LC_ALL=C scontrol -o show job "$JOB_ID") ||
+    current_throttle=$(read_array_throttle) ||
         die "could not inspect array $JOB_ID"
-    if [[ $job_details =~ ArrayTaskId=[^[:space:]]*%([0-9]+) ]]; then
-        current_throttle=${BASH_REMATCH[1]}
-    fi
 
     for (( slot=0; slot<partition_count; slot++ )); do
         partition=${partitions[slot]}
@@ -208,8 +230,7 @@ rebalance() {
     elif (( target_throttle == current_throttle )); then
         printf 'Array throttle is already %d.\n' "$target_throttle"
     else
-        change_job "JobId=$JOB_ID" "ArrayTaskThrottle=$target_throttle" ||
-            die "Slurm rejected the throttle update for array $JOB_ID"
+        update_array_throttle "$target_throttle"
     fi
 }
 
